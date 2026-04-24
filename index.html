@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+    <meta charset="UTF-8">
+    <title>Moderni 3D Sunčev Sistem (Cinematic)</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #ui { position: absolute; bottom: 30px; left: 30px; color: rgba(255,255,255,0.8); pointer-events: none; text-shadow: 0 0 10px rgba(0,0,0,1); }
+        h1 { margin: 0; font-weight: 300; letter-spacing: 3px; }
+        p { margin: 5px 0 0; font-size: 14px; opacity: 0.7; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <h1>SOLARIS V3</h1>
+        <p>Miš: Rotacija | Skrol: Zoom | Shift+Miš: Pan</p>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        
+        // Post-procesing za moderni Glow efekat (Bloom)
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+        // 1. SCENA, KAMERA I RENDERER
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 10000);
+        camera.position.set(-150, 80, 400);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.toneMapping = THREE.ReinhardToneMapping; // Moderni ton-mapping za bolji kontrast
+        renderer.toneMappingExposure = 1.2;
+        renderer.shadowMap.enabled = true; // Omogućavamo senke
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.minDistance = 50;
+        controls.maxDistance = 1500;
+
+        // 2. TEKSTURE (Učitavanje javno dostupnih mapa planeta)
+        const texLoader = new THREE.TextureLoader();
+        // Zamenska tekstura za slučaj greške kod učitavanja
+        const fallbackTex = texLoader.load('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+
+        const textures = {
+            sun: texLoader.load('https://unpkg.com/three-globe/example/img/w_sun.jpg', null, null, () => textures.sun = fallbackTex),
+            mercury: texLoader.load('https://unpkg.com/three-globe/example/img/w_mercury.jpg', null, null, () => textures.mercury = fallbackTex),
+            venus: texLoader.load('https://unpkg.com/three-globe/example/img/w_venus.jpg', null, null, () => textures.venus = fallbackTex),
+            earth: texLoader.load('https://unpkg.com/three-globe/example/img/w_earth_day.jpg', null, null, () => textures.earth = fallbackTex),
+            mars: texLoader.load('https://unpkg.com/three-globe/example/img/w_mars.jpg', null, null, () => textures.mars = fallbackTex),
+            jupiter: texLoader.load('https://unpkg.com/three-globe/example/img/w_jupiter.jpg', null, null, () => textures.jupiter = fallbackTex),
+            saturn: texLoader.load('https://unpkg.com/three-globe/example/img/w_saturn.jpg', null, null, () => textures.saturn = fallbackTex),
+            saturnRings: texLoader.load('https://i.imgur.com/72IuM2H.png', null, null, () => textures.saturnRings = fallbackTex), // Mapa prozirnosti za prstenove
+            uranus: texLoader.load('https://i.imgur.com/pU4A9S7.jpg', null, null, () => textures.uranus = fallbackTex),
+            neptune: texLoader.load('https://i.imgur.com/P4S8SIn.jpg', null, null, () => textures.neptune = fallbackTex)
+        };
+
+        // 3. SVETLOST
+        // Ambijentalno svetlo za popunjavanje senki (tamna strana planeta)
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.05); 
+        scene.add(ambientLight);
+
+        // PointLight u centru Sunca (izvor svetlosti sistema)
+        const sunLight = new THREE.PointLight(0xfff5e1, 3, 2500, 1);
+        sunLight.castShadow = true; // Sunce baca senke
+        sunLight.shadow.mapSize.width = 2048;
+        sunLight.shadow.mapSize.height = 2048;
+        scene.add(sunLight);
+
+        // 4. POZADINA (Cinematic Zvezde)
+        const starGeo = new THREE.BufferGeometry();
+        const starCoords = [];
+        const starColors = [];
+        for (let i = 0; i < 15000; i++) {
+            starCoords.push((Math.random() - 0.5) * 5000, (Math.random() - 0.5) * 5000, (Math.random() - 0.5) * 5000);
+            const r = 0.8 + Math.random() * 0.2;
+            const g = 0.8 + Math.random() * 0.2;
+            const b = 0.8 + Math.random() * 0.2;
+            starColors.push(r, g, b);
+        }
+        starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starCoords, 3));
+        starGeo.setAttribute('color', new THREE.Float32BufferAttribute(starColors, 3));
+        const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 1.1, vertexColors: true, transparent: true, opacity: 0.9 }));
+        scene.add(stars);
+
+        // 5. KREIRANJE TELA
+        
+        // SUNCE sa Glow efektom
+        const sunGeo = new THREE.SphereGeometry(35, 64, 64);
+        const sunMat = new THREE.MeshBasicMaterial({ map: textures.sun, color: 0xffffff }); // MeshBasic jer emituje svetlost
+        const sun = new THREE.Mesh(sunGeo, sunMat);
+        scene.add(sun);
+
+        // Mali "fake" glow oko sunca za dubinu bez bloom-a
+        const sunGlowMat = new THREE.SpriteMaterial({ 
+            map: texLoader.load('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='),
+            color: 0xffcc00, 
+            transparent: true, 
+            opacity: 0.3, 
+            blending: THREE.AdditiveBlending 
+        });
+        const sunGlow = new THREE.Sprite(sunGlowMat);
+        sunGlow.scale.set(120, 120, 1);
+        scene.add(sunGlow);
+
+        // Funkcija za planete sa teksturama i senkama
+        const createPlanet = (size, texture, distance, speed, hasRings = false) => {
+            const geometry = new THREE.SphereGeometry(size, 64, 64);
+            const material = new THREE.MeshStandardMaterial({ 
+                map: texture,
+                metalness: 0.1,
+                roughness: 0.8
+            });
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.castShadow = true; // Planeta baca senku (npr. na prstenove ili mesece)
+            mesh.receiveShadow = true; // Planeta prima senku (npr. od Sunca)
+            
+            const pivot = new THREE.Object3D(); // Kontroler orbite
+            pivot.add(mesh);
+            mesh.position.x = distance;
+
+            // Saturnovi Prstenovi (Moderni, sa mapom prozirnosti)
+            if (hasRings) {
+                const ringGeo = new THREE.RingGeometry(size * 1.4, size * 2.2, 128);
+                // Mapa prozirnosti (alphaMap) čini da prstenovi izgledaju realistično sa prazninama
+                const ringMat = new THREE.MeshStandardMaterial({ 
+                    map: textures.saturnRings, 
+                    alphaMap: textures.saturnRings,
+                    side: THREE.DoubleSide, 
+                    transparent: true, 
+                    opacity: 0.8,
+                    metalness: 0,
+                    roughness: 1
+                });
+                const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+                ringMesh.rotation.x = Math.PI / 1.8; // Cinematic nagib
+                ringMesh.receiveShadow = true; // Prstenovi primaju senku od planete
+                mesh.add(ringMesh);
+            }
+
+            scene.add(pivot);
+
+            // Crtanje modernih orbitalnih linija (diskretnije)
+            const pathGeo = new THREE.TorusGeometry(distance, 0.1, 8, 200);
+            const pathMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.04 });
+            const pathMesh = new THREE.Mesh(pathGeo, pathMat);
+            pathMesh.rotation.x = Math.PI / 2;
+            scene.add(pathMesh);
+
+            return { mesh, pivot, speed };
+        };
+
+        // KREIRANJE PLANETA (Realističnije srazmere distanci, ali prilagođene za ekran)
+        const planets = [
+            createPlanet(4, textures.mercury, 65, 0.02),
+            createPlanet(7, textures.venus, 95, 0.007),
+            createPlanet(7.5, textures.earth, 125, 0.005), // Zemlja
+            createPlanet(5, textures.mars, 160, 0.004),
+            createPlanet(25, textures.jupiter, 250, 0.001),
+            createPlanet(20, textures.saturn, 340, 0.0006, true), // Saturn sa prstenovima
+            createPlanet(14, textures.uranus, 420, 0.0003),
+            createPlanet(13, textures.neptune, 490, 0.0002)
+        ];
+
+        // 6. POST-PROCESING (Bloom efekat za Sunce)
+        const renderScene = new RenderPass(scene, camera);
+        
+        // UnrealBloomPass(rezolucija, jačina, radijus, prag)
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.0, 0.4, 0.85);
+        
+        const outputPass = new OutputPass();
+
+        const composer = new EffectComposer(renderer);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+        composer.addPass(outputPass);
+
+        // 7. ANIMACIJA
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+
+            // Rotacija Sunca
+            sun.rotation.y += 0.002;
+
+            // Kretanje i rotacija planeta
+            planets.forEach(p => {
+                p.pivot.rotation.y += p.speed; // Orbita
+                p.mesh.rotation.y += 0.01;   // Rotacija oko ose
+            });
+
+            controls.update();
+            
+            // Umesto renderer.render, koristimo composer.render za post-procesing
+            composer.render();
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
